@@ -71,6 +71,7 @@ pub fn gatt_server(_args: TokenStream, item: TokenStream) -> TokenStream {
 
     let mut code_register_init = TokenStream2::new();
     let mut code_on_write = TokenStream2::new();
+    let mut code_on_notify_complete = TokenStream2::new();
     let mut code_event_enum = TokenStream2::new();
 
     let ble = quote!(::nrf_softdevice::ble);
@@ -93,6 +94,12 @@ pub fn gatt_server(_args: TokenStream, item: TokenStream) -> TokenStream {
 
             code_on_write.extend(quote_spanned!(span=>
                 if let Some(e) = self.#name.on_write(handle, data) {
+                    return Some(#event_enum_name::#name_pascal(e));
+                }
+            ));
+
+            code_on_notify_complete.extend(quote_spanned!(span=>
+                if let Some(e) = self.#name.on_notify_complete(handle) {
                     return Some(#event_enum_name::#name_pascal(e));
                 }
             ));
@@ -125,6 +132,13 @@ pub fn gatt_server(_args: TokenStream, item: TokenStream) -> TokenStream {
                 use #ble::gatt_server::Service;
 
                 #code_on_write
+                None
+            }
+
+            fn on_notify_complete(&self, _conn: &::nrf_softdevice::ble::Connection, handle: u16) -> Option<Self::Event> {
+                use #ble::gatt_server::Service;
+
+                #code_on_notify_complete
                 None
             }
         }
@@ -213,6 +227,7 @@ pub fn gatt_service(args: TokenStream, item: TokenStream) -> TokenStream {
     let mut code_build_chars = TokenStream2::new();
     let mut code_struct_init = TokenStream2::new();
     let mut code_on_write = TokenStream2::new();
+    let mut code_on_notify_complete = TokenStream2::new();
     let mut code_event_enum = TokenStream2::new();
 
     let ble = quote!(::nrf_softdevice::ble);
@@ -333,6 +348,17 @@ pub fn gatt_service(args: TokenStream, item: TokenStream) -> TokenStream {
                 }
             ));
 
+            // Emit a per-char DidNotify event when the notification completes
+            let case_did_notify = format_ident!("{}DidNotify", name_pascal);
+            code_event_enum.extend(quote_spanned!(ch.span=>
+                #case_did_notify,
+            ));
+            code_on_notify_complete.extend(quote_spanned!(ch.span=>
+                if handle == self.#value_handle {
+                    return Some(#event_enum_name::#case_did_notify);
+                }
+            ));
+
             if !indicate {
                 let case_cccd_write = format_ident!("{}CccdWrite", name_pascal);
 
@@ -431,6 +457,11 @@ pub fn gatt_service(args: TokenStream, item: TokenStream) -> TokenStream {
 
             fn on_write(&self, handle: u16, data: &[u8]) -> Option<Self::Event> {
                 #code_on_write
+                None
+            }
+
+            fn on_notify_complete(&self, handle: u16) -> Option<Self::Event> {
+                #code_on_notify_complete
                 None
             }
         }
